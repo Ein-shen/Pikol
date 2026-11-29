@@ -37,8 +37,10 @@ export const Login = () => {
       <div className="fixed inset-0 bg-black/10" />
 
       <div className="relative z-10 bg-white/20 backdrop-blur-md p-6 sm:p-8 rounded-xl shadow-2xl w-full max-w-md">
-        <div className="flex flex-col items-center gap-2 mb-4 sm:mb-6">
-          <p className="font-bold text-sm text-white sm:text-base">Welcome to Pikol League</p>
+        <div className="flex flex-col items-center gap-1 mb-4 sm:mb-6">
+          <p className="font-bold flex flex-row items-center gap-2 text-sm text-white sm:text-base">Welcome to <h1 className='font-bold italic theme-text text-base sm:text-l md:text-xl tracking-wide whitespace-nowrap'>
+            Pikol <span className='text-[#A8D38D]'>League</span>
+          </h1></p>
         </div>
 
         <h1 className="text-xl sm:text-2xl text-white font-bold mb-4 sm:mb-6 text-center">
