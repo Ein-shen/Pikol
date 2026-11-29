@@ -53,7 +53,9 @@ export const Signup = () => {
 
       <div className="relative z-10 bg-white/20 backdrop-blur-md p-6 sm:p-8 rounded-xl shadow-2xl w-full max-w-md">
         <div className="flex flex-col text-white items-center gap-2 mb-4 sm:mb-6">
-          <p className="font-bold text-white text-sm sm:text-base">Welcome to Pikol League</p>
+          <p className="font-bold text-white flex flex-row items-center gap-1 text-sm sm:text-base">Welcome to <h1 className='font-bold italic theme-text text-base sm:text-l md:text-xl tracking-wide whitespace-nowrap'>
+            Pikol <span className='text-[#A8D38D]'>League</span>
+          </h1></p>
         </div>
 
         <h1 className="text-xl text-white sm:text-2xl font-bold mb-4 sm:mb-6 text-center">
