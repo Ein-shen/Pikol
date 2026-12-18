@@ -4,9 +4,8 @@ import courtBg from '../assets/court.jpg'
 import api from '../api'
 import { useAuth } from '../context/AuthContext'
 
-
 export const Signup = () => {
-  const {setUser} = useAuth
+  const { setUser } = useAuth()
   const navigate = useNavigate()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -15,18 +14,16 @@ export const Signup = () => {
   const [loading, setLoading] = useState(false)
   const [username, setUsername] = useState('')
 
-  
   const handleSubmit = async (e) => {
     e.preventDefault()
     setError('')
 
-    // Check before sending anything to the server
     if (password !== confirmPassword) {
       setError('Passwords do not match')
       return
     }
-    if (password.length < 6) {
-      setError('Password must be at least 6 characters')
+    if (password.length < 8) {
+      setError('Password must be at least 8 characters')
       return
     }
 
@@ -34,8 +31,8 @@ export const Signup = () => {
 
     try {
       const res = await api.post('/auth/signup', { username, email, password })
-      setUser(res.data)
-      navigate(`/dashboard/overview`)
+      setUser(res.data?.user ?? res.data)
+      navigate('/dashboard/overview')
     } catch (err) {
       setError(err.response?.data?.message || 'Could not create account. Please try again.')
     } finally {
@@ -60,8 +57,6 @@ export const Signup = () => {
           Create Account
         </h1>
 
-        
-
         <form onSubmit={handleSubmit} className="flex flex-col gap-3 sm:gap-4">
           <input
             type="text"
@@ -70,7 +65,7 @@ export const Signup = () => {
             onChange={(e) => setUsername(e.target.value)}
             required
             className="autofill-fix border bg-transparent border-white/50 rounded-lg px-4 py-2 text-white text-sm sm:text-base focus:outline-none focus:ring-2 focus:ring-blue-400"
-        />
+          />
           <input
             type="email"
             placeholder="Email"
@@ -79,16 +74,14 @@ export const Signup = () => {
             required
             className="autofill-fix border bg-transparent border-white/50 rounded-lg px-4 py-2 text-white text-sm sm:text-base focus:outline-none focus:ring-2 focus:ring-blue-400"
           />
-
           <input
             type="password"
-            placeholder="Password"
+            placeholder="Password (8+ characters)"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             required
             className="autofill-fix border bg-transparent border-white/50 rounded-lg px-4 py-2 text-white text-sm sm:text-base focus:outline-none focus:ring-2 focus:ring-blue-400"
           />
-
           <input
             type="password"
             placeholder="Confirm Password"
