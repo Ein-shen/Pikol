@@ -9,13 +9,26 @@ export const AuthProvider = ({ children }) => {
 
   useEffect(() => {
     api.get('/auth/me')
-      .then((res) => setUser(res.data))
-      .catch(() => setUser(null))
+      .then((res) => setUser(res.data?.user ?? res.data))
+      .catch(() => {
+        setUser(null)
+      })
       .finally(() => setLoading(false))
   }, [])
 
+  const logout = async () => {
+    try {
+      await api.post('/auth/logout')
+    } catch (err) {
+      console.error('Logout request failed', err)
+    } finally {
+      localStorage.clear()
+      setUser(null)
+    }
+  }
+
   return (
-    <AuthContext.Provider value={{ user, setUser, loading }}>
+    <AuthContext.Provider value={{ user, setUser, loading, logout }}>
       {children}
     </AuthContext.Provider>
   )
