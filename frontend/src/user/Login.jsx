@@ -5,7 +5,7 @@ import courtBg from '../assets/court.jpg'
 import { useAuth } from '../context/AuthContext'
 
 export const Login = () => {
-  const {setUser } = useAuth()
+  const { setUser } = useAuth()
   const navigate = useNavigate()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -19,8 +19,8 @@ export const Login = () => {
 
     try {
       const res = await api.post('/auth/login', { email, password })
-      setUser(res.data)
-      navigate(`/dashboard/overview`)
+      setUser(res.data?.user ?? res.data)
+      navigate('/dashboard/overview')
     } catch (err) {
       setError(err.response?.data?.message || 'Invalid email or password')
     } finally {
