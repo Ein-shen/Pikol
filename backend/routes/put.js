@@ -24,8 +24,17 @@ export async function clearDownstream(client, tournamentId, round, matchNumber) 
 }
 
 // =====================================================
-// HELPER: tournament type checks
+// HELPER: tournament ownership & type checks
 // =====================================================
+export async function isOwnedTournament(id, userId, type = null) {
+    const query = type
+        ? "SELECT 1 FROM tournaments WHERE id = $1 AND user_id = $2 AND type = $3"
+        : "SELECT 1 FROM tournaments WHERE id = $1 AND user_id = $2";
+    const params = type ? [id, userId, type] : [id, userId];
+    const { rows } = await pool.query(query, params);
+    return rows.length > 0;
+}
+
 export async function isQuadro(id) {
     const { rows } = await pool.query(
         "SELECT 1 FROM tournaments WHERE id = $1 AND type = 'quadro'",
@@ -50,7 +59,6 @@ export async function isTop3(id) {
     return rows.length > 0;
 }
 
-// FIX: this must check 'single', not 'top3'
 export async function isSingle(id) {
     const { rows } = await pool.query(
         "SELECT 1 FROM tournaments WHERE id = $1 AND type = 'single'",
@@ -74,6 +82,10 @@ router.put("/tournaments/:id/matches", requireAuth, async (req, res) => {
         score2,
         winnerPairId
     } = req.body;
+
+    if (!(await isOwnedTournament(id, req.user.id))) {
+        return res.status(404).json({ message: "Tournament not found." });
+    }
 
     const client = await pool.connect();
 
@@ -141,7 +153,7 @@ router.put("/top2/:id/group-matches", requireAuth, async (req, res) => {
     }
 
     try {
-        if (!(await isTop2(req.params.id))) {
+        if (!(await isOwnedTournament(req.params.id, req.user.id, "top2"))) {
             return res.status(404).json({ message: "Top2 tournament not found." });
         }
 
@@ -178,26 +190,18 @@ router.put("/top2/:id/group-matches", requireAuth, async (req, res) => {
 // =====================================================
 // EDIT TEAMS OF A TOP2 TOURNAMENT
 // PUT /api/top2/:id/teams
-// Page sends: the tournament name + the full list of teams.
-//   pairId = number -> old team (already saved)
-//   pairId = null   -> brand new team
 // =====================================================
 router.put("/top2/:id/teams", requireAuth, async (req, res) => {
-    // Shows in the terminal when THIS version runs (if you don't see it, the old route is running)
-    console.log("NEW ROSTER ROUTE");
-
     const id = Number(req.params.id);
     const name = String(req.body.name || "").trim();
     const incoming = Array.isArray(req.body.teams) ? req.body.teams : [];
 
-    // Clean the data: trim names, make pairId a number or null
     const teams = incoming.map((t) => ({
         pairId: t.pairId == null ? null : Number(t.pairId),
         player1: String(t.player1 || "").trim(),
         player2: String(t.player2 || "").trim(),
     }));
 
-    // --- Check the data ---
     if (!Number.isInteger(id)) {
         return res.status(400).json({ message: "Invalid tournament id." });
     }
@@ -210,7 +214,7 @@ router.put("/top2/:id/teams", requireAuth, async (req, res) => {
     if (teams.some((t) => t.pairId !== null && !Number.isInteger(t.pairId))) {
         return res.status(400).json({ message: "Invalid team id." });
     }
-    // A player can't be in two teams
+
     const players = teams.flatMap((t) => [t.player1.toLowerCase(), t.player2.toLowerCase()]);
     if (new Set(players).size !== players.length) {
         return res.status(400).json({ message: "Each player must belong to only one team." });
@@ -219,42 +223,33 @@ router.put("/top2/:id/teams", requireAuth, async (req, res) => {
     const client = await pool.connect();
 
     try {
-        // Is this really a top2 tournament?
         const check = await client.query(
-            "SELECT 1 FROM tournaments WHERE id = $1 AND type = 'top2'",
-            [id]
+            "SELECT 1 FROM tournaments WHERE id = $1 AND type = 'top2' AND user_id = $2",
+            [id, req.user.id]
         );
         if (check.rows.length === 0) {
             return res.status(404).json({ message: "Top2 tournament not found." });
         }
 
-        // One "box": either EVERYTHING is saved, or NOTHING is
         await client.query("BEGIN");
 
-        // Step 1: who is in the tournament right now?
         const current = await client.query(
             `SELECT pair_id, "position" FROM tournament_pairs
              WHERE tournament_id = $1 ORDER BY "position"`,
             [id]
         );
         const currentIds = current.rows.map((r) => r.pair_id);
-        // Positions may start at 0 or 1: copy what you already use
         const firstPosition = current.rows.length ? Number(current.rows[0].position) : 1;
-
-        // Old teams the page still sent
         const keptIds = teams.filter((t) => t.pairId !== null).map((t) => t.pairId);
 
-        // Safety: a team from ANOTHER tournament is not allowed
         if (keptIds.some((pid) => !currentIds.includes(pid))) {
             await client.query("ROLLBACK");
             return res.status(400).json({ message: "Unknown team in the list." });
         }
 
         const removedIds = currentIds.filter((pid) => !keptIds.includes(pid));
-        // Was a team added or removed?
         const structureChanged = removedIds.length > 0 || teams.some((t) => t.pairId === null);
 
-        // Step 2: save the new player names of the old teams
         for (const t of teams) {
             if (t.pairId === null) continue;
             await client.query(
@@ -263,19 +258,14 @@ router.put("/top2/:id/teams", requireAuth, async (req, res) => {
             );
         }
 
-        // Step 3: only if a team was added or removed
         if (structureChanged) {
-            // Groups change -> old scores are wrong -> delete them all
             await client.query("DELETE FROM matches WHERE tournament_id = $1", [id]);
             await client.query("DELETE FROM group_matches WHERE tournament_id = $1", [id]);
-
-            // Write the team list again, in the new order
             await client.query("DELETE FROM tournament_pairs WHERE tournament_id = $1", [id]);
 
             for (let i = 0; i < teams.length; i++) {
                 let pairId = teams[i].pairId;
 
-                // New team? Create it first to get its id
                 if (pairId === null) {
                     const ins = await client.query(
                         `INSERT INTO pairs (name, player1, player2)
@@ -292,7 +282,6 @@ router.put("/top2/:id/teams", requireAuth, async (req, res) => {
                 );
             }
 
-            // Delete removed teams for good, unless another tournament uses them
             if (removedIds.length) {
                 await client.query(
                     `DELETE FROM pairs
@@ -305,20 +294,19 @@ router.put("/top2/:id/teams", requireAuth, async (req, res) => {
             }
         }
 
-        // Step 4: save the tournament name
-        await client.query("UPDATE tournaments SET name = $1 WHERE id = $2", [name, id]);
+        await client.query("UPDATE tournaments SET name = $1 WHERE id = $2 AND user_id = $3", [
+            name,
+            id,
+            req.user.id,
+        ]);
 
         await client.query("COMMIT");
         return res.json({ ok: true, reset: structureChanged });
 
     } catch (err) {
-        // Something broke -> undo everything
         try { await client.query("ROLLBACK"); } catch {}
         console.error("EDIT TOP2 ROSTER ERROR:", err.message);
-
-        // TEMPORARY: shows the real database error in the browser.
-        // When it works, change it back to: "Could not update the tournament."
-        return res.status(500).json({ message: `Could not update: ${err.message}` });
+        return res.status(500).json({ message: "Could not update the tournament." });
 
     } finally {
         client.release();
@@ -347,7 +335,7 @@ router.put("/top2/:id/matches", requireAuth, async (req, res) => {
     }
 
     try {
-        if (!(await isTop2(req.params.id))) {
+        if (!(await isOwnedTournament(req.params.id, req.user.id, "top2"))) {
             return res.status(404).json({ message: "Top2 tournament not found." });
         }
 
@@ -387,8 +375,8 @@ router.put("/top2/:id", requireAuth, async (req, res) => {
 
     try {
         const { rowCount } = await pool.query(
-            "UPDATE tournaments SET name = $1 WHERE id = $2 AND type = 'top2'",
-            [name, req.params.id]
+            "UPDATE tournaments SET name = $1 WHERE id = $2 AND type = 'top2' AND user_id = $3",
+            [name, req.params.id, req.user.id]
         );
 
         if (rowCount === 0) {
@@ -418,8 +406,8 @@ router.put("/single/:id", requireAuth, async (req, res) => {
 
     try {
         const { rowCount } = await pool.query(
-            "UPDATE tournaments SET name = $1 WHERE id = $2 AND type = 'single'",
-            [name, req.params.id]
+            "UPDATE tournaments SET name = $1 WHERE id = $2 AND type = 'single' AND user_id = $3",
+            [name, req.params.id, req.user.id]
         );
 
         if (rowCount === 0) {
@@ -452,7 +440,7 @@ router.put("/top3/:id/group-matches", requireAuth, async (req, res) => {
     }
 
     try {
-        if (!(await isTop3(req.params.id))) {
+        if (!(await isOwnedTournament(req.params.id, req.user.id, "top3"))) {
             return res.status(404).json({ message: "Top3 tournament not found." });
         }
 
@@ -508,7 +496,7 @@ router.put("/top3/:id/matches", requireAuth, async (req, res) => {
     }
 
     try {
-        if (!(await isTop3(req.params.id))) {
+        if (!(await isOwnedTournament(req.params.id, req.user.id, "top3"))) {
             return res.status(404).json({ message: "Top3 tournament not found." });
         }
 
@@ -548,8 +536,8 @@ router.put("/top3/:id", requireAuth, async (req, res) => {
 
     try {
         const { rowCount } = await pool.query(
-            "UPDATE tournaments SET name = $1 WHERE id = $2 AND type = 'top3'",
-            [name, req.params.id]
+            "UPDATE tournaments SET name = $1 WHERE id = $2 AND type = 'top3' AND user_id = $3",
+            [name, req.params.id, req.user.id]
         );
 
         if (rowCount === 0) {
