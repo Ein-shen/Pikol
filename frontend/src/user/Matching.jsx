@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react'
 import { Plus, X, Trophy } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import api from '../api'
+import { useAuth } from '../context/AuthContext'
 
 // Where each tournament type's list page lives
 const TYPE_ROUTES = {
@@ -19,21 +20,28 @@ const TYPE_LABELS = {
 }
 
 export const Matching = () => {
-  const [show, setShow] = useState(false)
-  const [dataTournament, setDataTournament] = useState([])
-  const [loading, setLoading] = useState(true)
+  const { user } = useAuth()
+  const cacheKey = `tournaments_${user?.id}`
   const navigate = useNavigate()
 
+  const [show, setShow] = useState(false)
+  const [dataTournament, setDataTournament] = useState(() =>
+    JSON.parse(localStorage.getItem(cacheKey) || '[]')
+  )
+  const [loading, setLoading] = useState(!localStorage.getItem(cacheKey))
+
   useEffect(() => {
+    if (!user?.id) return
+
     api.get('/tournaments')
       .then((res) => {
-        // API now returns { total, tournaments }
-        const list = Array.isArray(res.data) ? res.data : res.data.tournaments
-        setDataTournament(list ?? [])
+        const list = Array.isArray(res.data) ? res.data : res.data.tournaments ?? []
+        setDataTournament(list)
+        localStorage.setItem(cacheKey, JSON.stringify(list))
       })
       .catch((err) => console.error(err))
       .finally(() => setLoading(false))
-  }, [])
+  }, [user?.id, cacheKey])
 
   const typeCounts = dataTournament.reduce((acc, t) => {
     const key = t.type || 'single'
@@ -165,7 +173,7 @@ export const Matching = () => {
                 onClick={() => navigate('/dashboard/double')}
                 className="h-16 w-full rounded-md border theme-border theme-card theme-hover p-3 text-center text-sm font-semibold sm:h-24 sm:flex-1 sm:p-6 sm:text-base"
               >
-                Open Play 
+                Open Play
               </button>
             </div>
           </div>
