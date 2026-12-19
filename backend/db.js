@@ -1,33 +1,27 @@
-import 'dotenv/config';
-import pg from 'pg';
+import pg from "pg";
+import dotenv from "dotenv";
+
+dotenv.config();
 
 const { Pool } = pg;
 
-const pool = process.env.DATABASE_URL
-    ? new Pool({
-          connectionString: process.env.DATABASE_URL,
-          ssl: { rejectUnauthorized: false },
-          max: 10,
-          idleTimeoutMillis: 10000,
-          connectionTimeoutMillis: 20000,
-          keepAlive: true,
-          keepAliveInitialDelayMillis: 10000,
-      })
-    : new Pool({
-          host: process.env.DB_HOST || 'localhost',
-          port: Number(process.env.DB_PORT) || 5432,
-          database: process.env.DB_NAME,
-          user: process.env.DB_USER,
-          password: process.env.DB_PASSWORD,
-          max: 10,
-          idleTimeoutMillis: 30000,
-          connectionTimeoutMillis: 5000,
-          keepAlive: true,
-          keepAliveInitialDelayMillis: 10000,
-      });
+const pool = new Pool(
+  process.env.DATABASE_URL
+    ? {
+        connectionString: process.env.DATABASE_URL,
+        ssl: { rejectUnauthorized: false },
+      }
+    : {
+        host: process.env.DB_HOST,
+        port: Number(process.env.DB_PORT || 5432),
+        database: process.env.DB_NAME,
+        user: process.env.DB_USER,
+        password: process.env.DB_PASSWORD,
+      }
+);
 
-pool.on('error', (error) => {
-    console.error('PostgreSQL pool error:', error);
+pool.on("error", (err) => {
+  console.error("PG pool error:", err.message);
 });
 
 export default pool;
