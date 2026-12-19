@@ -14,15 +14,19 @@
  *     The two semi-final LOSERS also play a 3rd-place match.
  *
  *   12 PAIRS = 3 GROUPS (A, B, C) of 4: top 2 of each = 6 teams, seeds 1-2
- *   get a BYE, 2 quarter-finals, then 4 teams in the semi-finals.
+ *              get a BYE, 2 quarter-finals, then 4 teams in the semi-finals.
+ *   13 PAIRS = 3 GROUPS: A = 4, B = 4, C = 5 teams. Same playoff as 12 pairs.
  *
  * Scores are saved to the backend through `api` on every change.
  *
  * NEW IN THIS VERSION:
+ *   - FORMATS rows can have `sizes` (teams per group). Used by 13 pairs (A=4, B=4, C=5).
+ *   - getGroupSizes() is the single place that says how big each group is;
+ *     getGroupLabel, splitIntoGroups and getFormatSummary all use it.
+ *   - The header line shows real group sizes (e.g. "3 Brackets (4 / 4 / 5)").
  *   - "Edit Tournament" opens the registration form (Top2_Brackets) in EDIT
  *     mode, pre-filled, so players can be changed and teams added or removed.
- *   - FIX: "Team N" label in GroupCard was wrong for group D and for
- *     2 groups of 5. It now counts from the real position in the list.
+ *   - FIX: "Team N" label in GroupCard counts from the real position in the list.
  */
 
 import React, { useEffect, useMemo, useState } from 'react'
@@ -450,9 +454,13 @@ function ChampionBanner({ champion, second, third, showThird }) {
 // The tournament format for each size. The FIRST row that fits is used:
 //   - a row with `exact` fits only those pair counts
 //   - any other row fits when the pairs are <= `maxPairs`
+//   - `sizes` (optional) = how many teams go in each group, in order.
+//     Without it the teams are cut into equal slices (the last group gets the rest).
 const FORMATS = [
   // 12 pairs  : 3 groups of 4, top 2 each = 6 teams (2 byes) -> semi-finals
   { exact: [12], groups: ['A', 'B', 'C'], advance: 2 },
+  // 13 pairs  : 3 groups, A = 4, B = 4, C = 5. Top 2 each = 6 teams (same playoff as 12)
+  { exact: [13], groups: ['A', 'B', 'C'], sizes: [4, 4, 5], advance: 2 },
   // 2-3 pairs : 1 group, top 2 play the Final
   { maxPairs: 3, groups: ['A'], advance: 2 },
   // 4-5 pairs : 1 group, top 4 -> Semi-finals
@@ -466,14 +474,28 @@ const FORMATS = [
 const getFormat = (teamsCount) =>
   FORMATS.find((f) => (f.exact ? f.exact.includes(teamsCount) : teamsCount <= f.maxPairs))
 
+// How many teams are in each group, e.g. 13 -> [4, 4, 5], 7 -> [7], 10 -> [5, 5]
+export function getGroupSizes(teamsCount) {
+  const f = getFormat(teamsCount)
+  if (f.sizes) return f.sizes
+  const size = Math.ceil(teamsCount / f.groups.length)
+  return f.groups.map((_, g) => Math.max(0, Math.min(size, teamsCount - g * size)))
+}
+
 // One-line description of the format (used by the "new tournament" page).
 export function getFormatSummary(teamsCount) {
   const f = getFormat(teamsCount)
-  const perGroup = Math.ceil(teamsCount / f.groups.length)
+  const sizes = getGroupSizes(teamsCount)
   const groupText =
     f.groups.length === 1
       ? 'one group'
       : `${f.groups.length} groups (${f.groups[0]}-${f.groups[f.groups.length - 1]})`
+  const sizeText =
+    sizes.length === 1
+      ? `all ${sizes[0]} play each other`
+      : new Set(sizes).size === 1
+        ? `${sizes[0]} per group`
+        : `${sizes.join(' / ')} per group`
   const qualifiers = f.groups.length * f.advance
   const roundText = {
     2: 'Final',
@@ -481,7 +503,7 @@ export function getFormatSummary(teamsCount) {
     6: 'quarter-finals (the 2 best seeds get a bye, so 4 teams reach the semi-finals)',
     8: 'quarter-finals',
   }[qualifiers]
-  return `${teamsCount} teams are split into ${groupText}, up to ${perGroup} per group. The top ${qualifiers} qualify for the ${roundText}.`
+  return `${teamsCount} teams are split into ${groupText}: ${sizeText}. The top ${qualifiers} qualify for the ${roundText}.`
 }
 
 function getGroupNamesForTeams(teamsCount) {
@@ -491,19 +513,25 @@ function getGroupNamesForTeams(teamsCount) {
 // Which group a team ends up in, from its position in the list (0 = first team).
 export function getGroupLabel(index, teamsCount) {
   const names = getGroupNamesForTeams(teamsCount)
-  const size = Math.ceil(teamsCount / names.length)
-  return names[Math.floor(index / size)]
+  const sizes = getGroupSizes(teamsCount)
+  let end = 0
+  for (let g = 0; g < names.length; g++) {
+    end += sizes[g]
+    if (index < end) return names[g]
+  }
+  return names[names.length - 1]
 }
 
-// Cuts the team list into equal slices, one per group.
+// Cuts the team list into groups using the sizes above.
 function splitIntoGroups(teams) {
-  const groupNames = getGroupNamesForTeams(teams.length)
-  const size = Math.ceil(teams.length / groupNames.length)
-
-  return groupNames.map((name, g) => ({
-    name,
-    teams: teams.slice(g * size, (g + 1) * size),
-  }))
+  const names = getGroupNamesForTeams(teams.length)
+  const sizes = getGroupSizes(teams.length)
+  let start = 0
+  return names.map((name, g) => {
+    const slice = teams.slice(start, start + sizes[g])
+    start += sizes[g]
+    return { name, teams: slice }
+  })
 }
 
 // Circle-method round robin: every team plays every other team once.
@@ -620,7 +648,7 @@ function seedQualifiers(standingsByGroup) {
 }
 
 /* ------------------------------------------------------------------ */
-/* 3-group playoff (12 pairs): 6 teams, seeds 1-2 have a bye          */
+/* 3-group playoff (12 and 13 pairs): 6 teams, seeds 1-2 have a bye    */
 /* ------------------------------------------------------------------ */
 
 // Seeds 1-3 = group winners, seeds 4-6 = runners-up (ranked with compareRows).
@@ -817,7 +845,7 @@ function GroupCard({ group, matches, standings, scores, locked, onScore, advance
           {group.teams.map((team, index) => (
             <div key={team.id} className="w-full py-1">
               <div className="font-semibold text-center text-sm">{pairLabel(team)}</div>
-              {/* FIXED: counts from the real position (old code broke for group D) */}
+              {/* Counts from the real position in the list */}
               <div className="text-xs text-center theme-muted mt-1">
                 Team {teamOffset + index + 1}
               </div>
@@ -1109,9 +1137,13 @@ export function Top2_View({
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border theme-muted p-4 sm:p-5">
         <div className="min-w-0">
           <h2 className="break-words text-xl font-bold capitalize">{tournamentName}</h2>
+          {/* Shows the REAL group sizes, e.g. "3 Brackets (4 / 4 / 5)" for 13 teams */}
           <p className="mt-1 text-sm text-gray-500">
-            {teams.length} teams · {groups.length} {groups.length === 1 ? 'Bracket' : 'Brackets'} of{' '}
-            {Math.ceil(teams.length / groups.length)} · Group matches {doneCount}/{allMatches.length}
+            {teams.length} teams ·{' '}
+            {groups.length === 1
+              ? `1 Bracket of ${teams.length}`
+              : `${groups.length} Brackets (${groups.map((g) => g.teams.length).join(' / ')})`}{' '}
+            · Group matches {doneCount}/{allMatches.length}
           </p>
         </div>
 
