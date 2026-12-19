@@ -17,9 +17,14 @@ export const Top2_Dashb = () => {
   const [confirmId, setConfirmId] = useState(null)
   const [renamingId, setRenamingId] = useState(null)
   const [renameValue, setRenameValue] = useState('')
+  // The tournament that is open, loaded from the server (never from router state)
+  const [fresh, setFresh] = useState(null)
   const navigate = useNavigate()
   const location = useLocation()
   const current = location.state
+  // Which tournament is open. Accepts `tournamentId` or `id` so every caller
+  // (list cards, sidebar "Recent matching", create form, edit form) works.
+  const openId = current?.tournamentId ?? current?.id ?? null
 
   const fetchTournaments = async () => {
     try {
@@ -42,22 +47,38 @@ export const Top2_Dashb = () => {
     return () => window.removeEventListener('click', close)
   }, [])
 
-  const openTournament = async (id) => {
-    try {
-      setOpenError('')
-      const res = await api.get(`/top2/${id}`)
-      navigate('', {
-        state: {
-          tournamentId: res.data.id,
-          tournamentName: res.data.name,
-          teams: res.data.teams,
-          savedGroupMatches: res.data.groupMatches,
-          savedKnockout: res.data.matches,
-        },
-      })
-    } catch (err) {
-      setOpenError('Could not open tournament.')
+  // FIX: the router state is only a snapshot from the moment the tournament was
+  // opened (or created, when it had NO scores). Scores typed afterwards were saved
+  // to the database but not to that snapshot, so Back / Forward / Refresh brought
+  // the old empty snapshot back. Now the router state only says WHICH tournament is
+  // open, and the data (teams + scores) is always loaded from the server.
+  // `location.key` changes on every navigation, so coming back from the edit form
+  // (or any other visit) reloads the latest data too.
+  useEffect(() => {
+    if (!openId) {
+      setFresh(null)
+      return
     }
+    let cancelled = false
+    setFresh(null)
+    setOpenError('')
+    api
+      .get(`/top2/${openId}`)
+      .then((res) => {
+        if (!cancelled) setFresh(res.data)
+      })
+      .catch(() => {
+        if (!cancelled) setOpenError('Could not open tournament.')
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [openId, location.key])
+
+  // Only the id is put in the router state. The data is loaded by the effect above.
+  const openTournament = (id) => {
+    setOpenError('')
+    navigate(DASH_ROUTE, { state: { tournamentId: id } })
   }
 
   const deleteTournament = async (id, e) => {
@@ -65,7 +86,7 @@ export const Top2_Dashb = () => {
     try {
       await api.delete(`/top2/${id}`)
       setTournaments((prev) => prev.filter((t) => t.id !== id))
-      if (current?.tournamentId === id) {
+      if (String(openId) === String(id)) {
         navigate(DASH_ROUTE, { replace: true, state: null })
       }
     } catch (err) {
@@ -83,12 +104,6 @@ export const Top2_Dashb = () => {
       setTournaments((prev) =>
         prev.map((t) => (t.id === id ? { ...t, name: renameValue.trim() } : t))
       )
-      if (current?.tournamentId === id) {
-        navigate(DASH_ROUTE, {
-          replace: true,
-          state: { ...current, tournamentName: renameValue.trim() },
-        })
-      }
     } catch (err) {
       console.error('Rename tournament error:', err)
     }
@@ -97,6 +112,8 @@ export const Top2_Dashb = () => {
   }
 
   const getTeamCount = (t) => t.teams?.length ?? t.teamCount ?? null
+
+  const isLoaded = !!fresh && String(fresh.id) === String(openId)
 
   return (
     // min-w-0 so wide children (like the bracket view) can't
@@ -131,16 +148,27 @@ export const Top2_Dashb = () => {
 
       {openError && <p role="alert" className="text-sm text-red-500">{openError}</p>}
 
-      {current ? (
-        <Quadro_View
-          key={current.tournamentId}
-          tournamentId={current.tournamentId}
-          tournamentName={current.tournamentName}
-          teams={current.teams}
-          savedGroupMatches={current.groupMatches || current.savedGroupMatches || []}
-          savedKnockout={current.matches || current.savedKnockout || []}
-          onReset={() => navigate(DASH_ROUTE, { replace: true, state: null })}
-        />
+      {openId ? (
+        isLoaded ? (
+          <Quadro_View
+            key={`${fresh.id}-${location.key}`}
+            tournamentId={fresh.id}
+            tournamentName={fresh.name}
+            teams={fresh.teams}
+            savedGroupMatches={fresh.groupMatches ?? []}
+            savedKnockout={fresh.matches ?? []}
+            onReset={() => navigate(DASH_ROUTE, { replace: true, state: null })}
+          />
+        ) : openError ? (
+          <button
+            onClick={() => navigate(DASH_ROUTE, { replace: true, state: null })}
+            className="theme-border theme-hover w-fit rounded-lg border px-4 py-2 text-sm"
+          >
+            Back to Tournaments
+          </button>
+        ) : (
+          <p className="theme-muted py-10 text-center text-sm">Loading tournament...</p>
+        )
       ) : (
         // smaller gap on mobile, and an xl:grid-cols-4 step for wide screens
         <div className="grid grid-cols-1 pt-10 gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3 xl:grid-cols-4">
