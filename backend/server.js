@@ -8,7 +8,7 @@ import postRoutes from "./routes/post.js";
 import putRoutes from "./routes/put.js";
 import deleteRoutes from "./routes/delete.js";
 import pool from "./db.js";
-import path from "path";   
+import path from "path";
 
 const app = express();
 
@@ -20,7 +20,7 @@ app.use(cors({
 app.use(express.json());
 app.use(cookieParser());
 
-// Serve uploaded images  // <-- add
+// Serve uploaded images
 app.use("/uploads", express.static(path.join(process.cwd(), "uploads")));
 
 app.use("/api/auth", authRoutes);
@@ -29,15 +29,7 @@ app.use("/api", postRoutes);
 app.use("/api", putRoutes);
 app.use("/api", deleteRoutes);
 
-
-// =====================================================
-// TEST ROUTES
-// =====================================================
-
-app.get("/", (req, res) => {
-    res.send("Backend is working!");
-});
-
+// Test DB route
 app.get("/api/test-db", async (req, res) => {
     try {
         const result = await pool.query("SELECT NOW()");
@@ -52,6 +44,14 @@ app.get("/api/test-db", async (req, res) => {
             error: err.message,
         });
     }
+});
+
+// Serve built React frontend
+const publicDir = path.join(process.cwd(), "public");
+app.use(express.static(publicDir));
+
+app.use((req, res) => {
+    res.sendFile(path.join(publicDir, "index.html"));
 });
 
 const PORT = process.env.PORT || 5000;
