@@ -4,6 +4,7 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import api from '../../api'
 // getFormatSummary: one-line text describing the format for a team count
 // getGroupLabel:    which group (A-D) a team falls in, from its position in the list
+// Both know the special 13-team layout: groups A, B, C with 4 / 4 / 5 teams.
 import { getFormatSummary, getGroupLabel } from '../bracket_lead/Top2_bracketing_e'
 
 // Team counts the user can pick.
