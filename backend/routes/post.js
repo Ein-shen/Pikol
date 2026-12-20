@@ -8,7 +8,7 @@ import fs from "fs";
 const router = express.Router();
 
 // =====================================================
-// MULTER SETUP (profile photos)
+// MULTER SETUP (local profile photos)
 // =====================================================
 const uploadDir = path.join(process.cwd(), "uploads", "profile");
 fs.mkdirSync(uploadDir, { recursive: true });
@@ -52,7 +52,6 @@ router.post("/me/photo", requireAuth, (req, res) => {
         const photoUrl = `${req.protocol}://${req.get("host")}/uploads/profile/${req.file.filename}`;
 
         try {
-            // Delete the previous photo file (if it was one of ours)
             const old = await pool.query(
                 "SELECT photo_url FROM users WHERE id = $1",
                 [req.user.id]
@@ -78,7 +77,7 @@ router.post("/me/photo", requireAuth, (req, res) => {
 });
 
 // =====================================================
-// CREATE TOURNAMENT + SAVE PAIRS
+// CREATE TOURNAMENT + SAVE PAIRS (owned by req.user.id)
 // POST /api/tournaments
 // =====================================================
 router.post("/tournaments", requireAuth, async (req, res) => {
@@ -93,43 +92,84 @@ router.post("/tournaments", requireAuth, async (req, res) => {
         await client.query("BEGIN");
 
         const t = await client.query(
-            `INSERT INTO tournaments (name, type)
-             VALUES ($1, $2)
+            `INSERT INTO tournaments (name, type, user_id)
+             VALUES ($1, $2, $3)
              RETURNING id`,
-            [name, type]
+            [name, type, req.user.id]
         );
         const tournamentId = t.rows[0].id;
 
-        const pairs = {};
+        const p1Low = teams.map((tm) => String(tm.player1 || "").trim().toLowerCase());
+        const p2Low = teams.map((tm) => String(tm.player2 || "").trim().toLowerCase());
 
-        for (let index = 0; index < teams.length; index++) {
-            const team = teams[index];
+        const existingRes = await client.query(
+            `SELECT id,
+                    LEAST(lower(player1), lower(player2)) AS k1,
+                    GREATEST(lower(player1), lower(player2)) AS k2
+             FROM pairs
+             WHERE (LEAST(lower(player1), lower(player2)), GREATEST(lower(player1), lower(player2)))
+                IN (
+                    SELECT LEAST(a, b), GREATEST(a, b)
+                    FROM unnest($1::text[], $2::text[]) AS u(a, b)
+                )`,
+            [p1Low, p2Low]
+        );
 
-            const found = await client.query(
-                `SELECT id FROM pairs
-                 WHERE LEAST(lower(player1), lower(player2)) = LEAST(lower($1), lower($2))
-                   AND GREATEST(lower(player1), lower(player2)) = GREATEST(lower($1), lower($2))`,
-                [team.player1, team.player2]
-            );
-
-            if (found.rows.length > 0) {
-                pairs[team.id] = found.rows[0].id;
-            } else {
-                const ins = await client.query(
-                    `INSERT INTO pairs (name, player1, player2)
-                     VALUES ($1, $2, $3)
-                     RETURNING id`,
-                    [team.name, team.player1, team.player2]
-                );
-                pairs[team.id] = ins.rows[0].id;
-            }
-
-            await client.query(
-                `INSERT INTO tournament_pairs (tournament_id, pair_id, position)
-                 VALUES ($1, $2, $3)`,
-                [tournamentId, pairs[team.id], index]
-            );
+        const pairMap = new Map();
+        for (const row of existingRes.rows) {
+            pairMap.set(`${row.k1}|${row.k2}`, row.id);
         }
+
+        const missing = [];
+        const seenMissing = new Set();
+        for (const team of teams) {
+            const a = String(team.player1 || "").trim().toLowerCase();
+            const b = String(team.player2 || "").trim().toLowerCase();
+            const key = a < b ? `${a}|${b}` : `${b}|${a}`;
+            if (!pairMap.has(key) && !seenMissing.has(key)) {
+                seenMissing.add(key);
+                missing.push({ key, name: team.name, player1: team.player1, player2: team.player2 });
+            }
+        }
+
+        if (missing.length > 0) {
+            const insRes = await client.query(
+                `INSERT INTO pairs (name, player1, player2)
+                 SELECT * FROM unnest($1::text[], $2::text[], $3::text[])
+                 RETURNING id,
+                           LEAST(lower(player1), lower(player2)) AS k1,
+                           GREATEST(lower(player1), lower(player2)) AS k2`,
+                [
+                    missing.map((m) => m.name),
+                    missing.map((m) => m.player1),
+                    missing.map((m) => m.player2),
+                ]
+            );
+            for (const row of insRes.rows) {
+                pairMap.set(`${row.k1}|${row.k2}`, row.id);
+            }
+        }
+
+        const pairs = {};
+        const pairIds = [];
+        const positions = [];
+
+        teams.forEach((team, index) => {
+            const a = String(team.player1 || "").trim().toLowerCase();
+            const b = String(team.player2 || "").trim().toLowerCase();
+            const key = a < b ? `${a}|${b}` : `${b}|${a}`;
+            const pairId = pairMap.get(key);
+            pairs[team.id] = pairId;
+            pairIds.push(pairId);
+            positions.push(index);
+        });
+
+        await client.query(
+            `INSERT INTO tournament_pairs (tournament_id, pair_id, position)
+             SELECT $1, pair_id, pos
+             FROM unnest($2::int[], $3::int[]) AS u(pair_id, pos)`,
+            [tournamentId, pairIds, positions]
+        );
 
         await client.query("COMMIT");
         res.status(201).json({ tournamentId, pairs });
