@@ -1,40 +1,21 @@
 import jwt from "jsonwebtoken";
-import pool from "../db.js";
 
-export const requireAuth = async (req, res, next) => {
+export const requireAuth = (req, res, next) => {
+    const token = req.cookies.token;
+
+    if (!token) {
+        return res.status(401).json({
+            message: "Not authorized, no token",
+        });
+    }
+
     try {
-        const token = req.cookies.token;
-
-        if (!token) {
-            return res.status(401).json({
-                message: "Not authorized, no token"
-            });
-        }
-
-        const decoded = jwt.verify(
-            token,
-            process.env.JWT_SECRET
-        );
-
-        const user = await pool.query(
-            "SELECT id, username, email FROM users WHERE id = $1",
-            [decoded.id]
-        );
-
-        if (user.rows.length === 0) {
-            return res.status(401).json({
-                message: "Not authorized, user not found"
-            });
-        }
-
-        req.user = user.rows[0];
+        const decoded = jwt.verify(token, process.env.JWT_SECRET);
+        req.user = { id: decoded.id };
         next();
-
-    } catch (error) {
-        console.error(error);
-
-        res.status(401).json({
-            message: "Not authorized, token failed"
+    } catch {
+        return res.status(401).json({
+            message: "Not authorized, invalid token",
         });
     }
 };
