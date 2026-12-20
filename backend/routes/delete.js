@@ -1,7 +1,7 @@
 import express from "express";
 import pool from "../db.js";
 import { requireAuth } from "../middleware/auth.js";
-import { isSingle, isTop2, isTop3 } from "./put.js";
+import { isOwnedTournament } from "./put.js";
 
 const router = express.Router();
 
@@ -36,8 +36,9 @@ router.delete("/tournaments/:id", requireAuth, async (req, res) => {
             `SELECT 1
              FROM tournaments
              WHERE id = $1
+             AND user_id = $2
              AND type <> 'quadro'`,
-            [id]
+            [id, req.user.id]
         );
 
         if (tournament.rows.length === 0) {
@@ -72,8 +73,8 @@ router.delete("/tournaments/:id", requireAuth, async (req, res) => {
         );
 
         await client.query(
-            "DELETE FROM tournaments WHERE id = $1",
-            [id]
+            "DELETE FROM tournaments WHERE id = $1 AND user_id = $2",
+            [id, req.user.id]
         );
 
         await deleteUnusedPairs(client, pairIds);
@@ -104,8 +105,7 @@ router.delete("/single/:id", requireAuth, async (req, res) => {
     let client;
 
     try {
-        // Check that the tournament is actually type 'single'
-        if (!(await isSingle(id))) {
+        if (!(await isOwnedTournament(id, req.user.id, "single"))) {
             return res.status(404).json({
                 message: "Single elimination tournament not found."
             });
@@ -139,8 +139,8 @@ router.delete("/single/:id", requireAuth, async (req, res) => {
         );
 
         await client.query(
-            "DELETE FROM tournaments WHERE id = $1 AND type = 'single'",
-            [id]
+            "DELETE FROM tournaments WHERE id = $1 AND type = 'single' AND user_id = $2",
+            [id, req.user.id]
         );
 
         await deleteUnusedPairs(client, pairIds);
@@ -175,7 +175,7 @@ router.delete("/top2/:id/group-matches", requireAuth, async (req, res) => {
     const { group, pair1Id, pair2Id } = req.body;
 
     try {
-        if (!(await isTop2(req.params.id))) {
+        if (!(await isOwnedTournament(req.params.id, req.user.id, "top2"))) {
             return res.status(404).json({
                 message: "Top2 tournament not found."
             });
@@ -207,7 +207,7 @@ router.delete("/top2/:id/group-matches", requireAuth, async (req, res) => {
 // =====================================================
 router.delete("/top2/:id/matches", requireAuth, async (req, res) => {
     try {
-        if (!(await isTop2(req.params.id))) {
+        if (!(await isOwnedTournament(req.params.id, req.user.id, "top2"))) {
             return res.status(404).json({
                 message: "Top2 tournament not found."
             });
@@ -242,7 +242,7 @@ router.delete(
         const matchNumber = Number(req.params.matchNumber);
 
         try {
-            if (!(await isTop2(id))) {
+            if (!(await isOwnedTournament(id, req.user.id, "top2"))) {
                 return res.status(404).json({
                     message: "Top2 tournament not found."
                 });
@@ -277,7 +277,7 @@ router.delete("/top2/:id", requireAuth, async (req, res) => {
     let client;
 
     try {
-        if (!(await isTop2(id))) {
+        if (!(await isOwnedTournament(id, req.user.id, "top2"))) {
             return res.status(404).json({
                 message: "Top2 tournament not found."
             });
@@ -309,8 +309,8 @@ router.delete("/top2/:id", requireAuth, async (req, res) => {
         );
 
         await client.query(
-            "DELETE FROM tournaments WHERE id = $1 AND type = 'top2'",
-            [id]
+            "DELETE FROM tournaments WHERE id = $1 AND type = 'top2' AND user_id = $2",
+            [id, req.user.id]
         );
 
         await deleteUnusedPairs(client, pairIds);
@@ -345,7 +345,7 @@ router.delete("/top3/:id/group-matches", requireAuth, async (req, res) => {
     const { group, pair1Id, pair2Id } = req.body;
 
     try {
-        if (!(await isTop3(req.params.id))) {
+        if (!(await isOwnedTournament(req.params.id, req.user.id, "top3"))) {
             return res.status(404).json({
                 message: "Top3 tournament not found."
             });
@@ -377,7 +377,7 @@ router.delete("/top3/:id/group-matches", requireAuth, async (req, res) => {
 // =====================================================
 router.delete("/top3/:id/matches", requireAuth, async (req, res) => {
     try {
-        if (!(await isTop3(req.params.id))) {
+        if (!(await isOwnedTournament(req.params.id, req.user.id, "top3"))) {
             return res.status(404).json({
                 message: "Top3 tournament not found."
             });
@@ -412,7 +412,7 @@ router.delete(
         const matchNumber = Number(req.params.matchNumber);
 
         try {
-            if (!(await isTop3(id))) {
+            if (!(await isOwnedTournament(id, req.user.id, "top3"))) {
                 return res.status(404).json({
                     message: "Top3 tournament not found."
                 });
@@ -447,7 +447,7 @@ router.delete("/top3/:id", requireAuth, async (req, res) => {
     let client;
 
     try {
-        if (!(await isTop3(id))) {
+        if (!(await isOwnedTournament(id, req.user.id, "top3"))) {
             return res.status(404).json({
                 message: "Top3 tournament not found."
             });
@@ -479,8 +479,8 @@ router.delete("/top3/:id", requireAuth, async (req, res) => {
         );
 
         await client.query(
-            "DELETE FROM tournaments WHERE id = $1 AND type = 'top3'",
-            [id]
+            "DELETE FROM tournaments WHERE id = $1 AND type = 'top3' AND user_id = $2",
+            [id, req.user.id]
         );
 
         await deleteUnusedPairs(client, pairIds);
