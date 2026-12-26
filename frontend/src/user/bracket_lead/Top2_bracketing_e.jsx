@@ -13,6 +13,7 @@
  *     The top 2 of each group are seeded into a knockout tree.
  *     The two semi-final LOSERS also play a 3rd-place match.
  *
+ *   6 PAIRS  = ONE group (A) with all 6 teams (15 matches), top 4 -> semi-finals.
  *   12 PAIRS = 3 GROUPS (A, B, C) of 4: top 2 of each = 6 teams, seeds 1-2
  *              get a BYE, 2 quarter-finals, then 4 teams in the semi-finals.
  *   13 PAIRS = 3 GROUPS: A = 4, B = 4, C = 5 teams. Same playoff as 12 pairs.
@@ -71,6 +72,9 @@ const COLUMN = CARD_WIDTH + ROUND_GAP
 
 // A team's unique id. Saved teams use `pairId`; fall back to `id`.
 const teamKey = (t) => (t ? t.pairId ?? t.id : null)
+
+// Compares two ids even when one is a number and the other a string ("5" vs 5).
+const sameId = (a, b) => a != null && b != null && String(a) === String(b)
 
 // Shows the two players of a team, e.g. "Ana & Bia"
 const pairLabel = (t) => `${t.player1} & ${t.player2}`
@@ -457,6 +461,8 @@ function ChampionBanner({ champion, second, third, showThird }) {
 //   - `sizes` (optional) = how many teams go in each group, in order.
 //     Without it the teams are cut into equal slices (the last group gets the rest).
 const FORMATS = [
+  // 6 pairs   : ONE group (A) with all 6 teams, round robin, top 4 -> Semi-finals
+  { exact: [6], groups: ['A'], sizes: [6], advance: 4 },
   // 12 pairs  : 3 groups of 4, top 2 each = 6 teams (2 byes) -> semi-finals
   { exact: [12], groups: ['A', 'B', 'C'], advance: 2 },
   // 13 pairs  : 3 groups, A = 4, B = 4, C = 5. Top 2 each = 6 teams (same playoff as 12)
@@ -714,7 +720,7 @@ function applyThreeGroupResults(bracket, results) {
       .forEach((x) => {
         const item = round[x.matchNumber - 1]
         if (!item || item.kind === 'wait' || !item.team1 || !item.team2) return
-        const same = x.pair1Id === teamKey(item.team1)
+        const same = sameId(x.pair1Id, teamKey(item.team1))
         item.score1 = String(same ? x.score1 : x.score2)
         item.score2 = String(same ? x.score2 : x.score1)
       })
@@ -746,14 +752,16 @@ function restoreScores(matchesByGroup, saved) {
   Object.values(matchesByGroup)
     .flat()
     .forEach((m) => {
+      const k1 = teamKey(m.team1)
+      const k2 = teamKey(m.team2)
       const s = saved.find(
         (x) =>
           x.group === m.group &&
-          ((x.pair1Id === m.team1.pairId && x.pair2Id === m.team2.pairId) ||
-            (x.pair1Id === m.team2.pairId && x.pair2Id === m.team1.pairId))
+          ((sameId(x.pair1Id, k1) && sameId(x.pair2Id, k2)) ||
+            (sameId(x.pair1Id, k2) && sameId(x.pair2Id, k1)))
       )
       if (!s) return
-      const same = s.pair1Id === m.team1.pairId
+      const same = sameId(s.pair1Id, k1)
       out[m.id] = {
         score1: String(same ? s.score1 : s.score2),
         score2: String(same ? s.score2 : s.score1),
@@ -968,7 +976,7 @@ export function Top2_View({
     const saved = savedKnockout.find((x) => x.round === bracket.length + 1)
     if (!saved) return empty
     const [t1] = getThirdPlaceTeams(bracket)
-    const same = saved.pair1Id === teamKey(t1)
+    const same = sameId(saved.pair1Id, teamKey(t1))
     return {
       score1: String(same ? saved.score1 : saved.score2),
       score2: String(same ? saved.score2 : saved.score1),
@@ -1017,7 +1025,11 @@ export function Top2_View({
     setScores(next)
 
     const res = getResult(match, next)
-    const ids = { group: match.group, pair1Id: match.team1.pairId, pair2Id: match.team2.pairId }
+    const ids = {
+      group: match.group,
+      pair1Id: teamKey(match.team1),
+      pair2Id: teamKey(match.team2),
+    }
 
     if (res) {
       api
@@ -1025,7 +1037,7 @@ export function Top2_View({
           ...ids,
           score1: res.score1,
           score2: res.score2,
-          winnerPairId: res.winner.pairId,
+          winnerPairId: teamKey(res.winner),
         })
         .catch(() => setError('Could not save the score.'))
     } else if (hadResult) {
@@ -1081,11 +1093,11 @@ export function Top2_View({
         .put(`${base}/matches`, {
           round: r + 1,
           matchNumber: m + 1,
-          pair1Id: item.team1.pairId,
-          pair2Id: item.team2.pairId,
+          pair1Id: teamKey(item.team1),
+          pair2Id: teamKey(item.team2),
           score1: Number(item.score1),
           score2: Number(item.score2),
-          winnerPairId: item.winner.pairId,
+          winnerPairId: teamKey(item.winner),
         })
         .catch(() => setError('Could not save the score.'))
     } else if (before !== after) {
@@ -1116,11 +1128,11 @@ export function Top2_View({
         .put(`${base}/matches`, {
           round,
           matchNumber: 1,
-          pair1Id: match.team1.pairId,
-          pair2Id: match.team2.pairId,
+          pair1Id: teamKey(match.team1),
+          pair2Id: teamKey(match.team2),
           score1: Number(match.score1),
           score2: Number(match.score2),
-          winnerPairId: winner.pairId,
+          winnerPairId: teamKey(winner),
         })
         .catch(() => setError('Could not save the 3rd place score.'))
     } else if (hadWinner) {
