@@ -16,7 +16,7 @@ const TYPE_LABELS = {
   single: 'Single Elimination',
   double: 'Double Elimination',
   top2: 'Standard Tournament',
-  top3: 'Top 3 Bracketing',
+  top3: 'Double elimination',
 }
 
 export const Matching = () => {
