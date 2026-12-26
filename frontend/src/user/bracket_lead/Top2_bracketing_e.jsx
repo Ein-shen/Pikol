@@ -13,7 +13,7 @@
  *     The top 2 of each group are seeded into a knockout tree.
  *     The two semi-final LOSERS also play a 3rd-place match.
  *
- *   6 PAIRS  = ONE group (A) with all 6 teams (15 matches), top 4 -> semi-finals.
+ *   5 PAIRS  = ONE group (A) with all 5 teams (10 matches), top 4 -> semi-finals.
  *   12 PAIRS = 3 GROUPS (A, B, C) of 4: top 2 of each = 6 teams, seeds 1-2
  *              get a BYE, 2 quarter-finals, then 4 teams in the semi-finals.
  *   13 PAIRS = 3 GROUPS: A = 4, B = 4, C = 5 teams. Same playoff as 12 pairs.
@@ -461,15 +461,15 @@ function ChampionBanner({ champion, second, third, showThird }) {
 //   - `sizes` (optional) = how many teams go in each group, in order.
 //     Without it the teams are cut into equal slices (the last group gets the rest).
 const FORMATS = [
-  // 6 pairs   : ONE group (A) with all 6 teams, round robin, top 4 -> Semi-finals
-  { exact: [6], groups: ['A'], sizes: [6], advance: 4 },
+  // 5 pairs   : ONE group (A) with all 5 teams, round robin, top 4 -> Semi-finals
+  { exact: [5], groups: ['A'], sizes: [5], advance: 4 },
   // 12 pairs  : 3 groups of 4, top 2 each = 6 teams (2 byes) -> semi-finals
   { exact: [12], groups: ['A', 'B', 'C'], advance: 2 },
   // 13 pairs  : 3 groups, A = 4, B = 4, C = 5. Top 2 each = 6 teams (same playoff as 12)
   { exact: [13], groups: ['A', 'B', 'C'], sizes: [4, 4, 5], advance: 2 },
   // 2-3 pairs : 1 group, top 2 play the Final
   { maxPairs: 3, groups: ['A'], advance: 2 },
-  // 4-5 pairs : 1 group, top 4 -> Semi-finals
+  // 4 pairs   : 1 group, top 4 -> Semi-finals
   { maxPairs: 5, groups: ['A'], advance: 4 },
   // 6-10 pairs: 2 groups, top 2 each = 4 teams -> Semi-finals
   { maxPairs: 10, groups: ['A', 'B'], advance: 2 },
@@ -480,7 +480,7 @@ const FORMATS = [
 const getFormat = (teamsCount) =>
   FORMATS.find((f) => (f.exact ? f.exact.includes(teamsCount) : teamsCount <= f.maxPairs))
 
-// How many teams are in each group, e.g. 13 -> [4, 4, 5], 7 -> [7], 10 -> [5, 5]
+// How many teams are in each group, e.g. 13 -> [4, 4, 5], 7 -> [4, 3], 10 -> [5, 5]
 export function getGroupSizes(teamsCount) {
   const f = getFormat(teamsCount)
   if (f.sizes) return f.sizes
