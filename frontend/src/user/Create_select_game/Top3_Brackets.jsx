@@ -2,43 +2,15 @@ import React, { useState } from 'react'
 import { ArrowLeft } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import api from '../../api'
-
 import { getFormatSummary, getGroupLabel } from '../bracket_lead/Top3_bracketing_e'
-// getFormatSummary: one-line text describing the format for a team count
-// getGroupLabel:    which group (A or B) a team falls in, from its position in the list
-// Both come from the bracket file, so this page always matches the real bracket rules.
-// TODO: adjust this path to where Top3_bracketing_e.jsx lives relative to THIS file.
 
-
-// TODO: set these to match your backend / router.
-// Tournament type sent to POST /tournaments
-
-// Route of the tournaments list (the user lands here after saving)
-
-
-// Team counts the user can pick. Works like the Top 2 page, but the top 3 of EVERY group
-// go to the playoffs (see FORMATS in Top3_bracketing_e.jsx):
-//   6-11, 13-15 teams = 2 groups (A, B), e.g. 7 = 4 + 3, 9 = 5 + 4, 15 = 8 + 7
-//   12 teams          = 3 groups (A, B, C) of 4
-//   16+ teams         = 4 groups (A-D), e.g. 16 = 4 x 4, 20 = 5 x 4
-const TEAM_COUNT_OPTIONS = [6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 20, 24, 28, 32]
-const DEFAULT_TEAM_COUNT = 8
+const LIST_ROUTE = '/dashboard/top3dashb'
+const API_PATH = '/top3'
+const TEAM_COUNT_OPTIONS = [6]
+const DEFAULT_TEAM_COUNT = 6
 
 function createEmptyTeam(id) {
   return { id, name: `Team ${id}`, player1: '', player2: '' }
-}
-
-function createEmptyTeams(count) {
-  return Array.from({ length: count }, (_, i) => createEmptyTeam(i + 1))
-}
-
-// Grow or shrink the list while keeping what was already typed
-function resizeTeams(prev, count) {
-  if (count <= prev.length) return prev.slice(0, count)
-  const extra = Array.from({ length: count - prev.length }, (_, i) =>
-    createEmptyTeam(prev.length + i + 1)
-  )
-  return [...prev, ...extra]
 }
 
 function trimTeam(team) {
@@ -52,159 +24,26 @@ function trimTeam(team) {
 
 function validateTournament(name, teams) {
   if (!name) return 'Please enter a tournament name.'
-
-  // Safeguard: the picker already limits this, but never trust the UI alone
-  if (!TEAM_COUNT_OPTIONS.includes(teams.length)) {
-    return 'Please choose a valid number of teams.'
-  }
-
+  if (teams.length !== DEFAULT_TEAM_COUNT) return 'Double elimination requires 6 teams.'
   if (teams.some((t) => !t.name || !t.player1 || !t.player2)) {
-    return `Please complete all ${teams.length} teams and their players.`
+    return 'Please complete all 6 teams and their players.'
   }
-
-  // Team names must be unique, otherwise the standings can't tell teams apart
   const names = teams.map((t) => t.name.toLowerCase())
-  if (new Set(names).size !== names.length) {
-    return 'Each team name must be unique.'
-  }
-
+  if (new Set(names).size !== names.length) return 'Each team name must be unique.'
   const players = teams.flatMap((t) => [t.player1.toLowerCase(), t.player2.toLowerCase()])
-  if (new Set(players).size !== players.length) {
-    return 'Each player must belong to only one team.'
-  }
+  if (new Set(players).size !== players.length) return 'Each player must belong to only one team.'
   return ''
-}
-
-function TeamsForm({
-  tournamentName,
-  onNameChange,
-  teamCount,
-  onCountChange,
-  teams,
-  onTeamChange,
-  error,
-  onSubmit,
-  onCancel,
-  saving,
-}) {
-  return (
-    <form
-      onSubmit={onSubmit}
-      className="theme-card theme-text rounded-xl border theme-border shadow-sm"
-    >
-      <div className="border-b theme-border p-5">
-        <h2 className="text-lg font-bold capitalize">Top 3 brackets</h2>
-        <p className="text-sm theme-muted">Register {teamCount} teams with 2 players each.</p>
-      </div>
-      <div className="space-y-4 p-5">
-        <div>
-          <label className="mb-1 block text-sm font-medium">Tournament name</label>
-          <input
-            value={tournamentName}
-            onChange={(e) => onNameChange(e.target.value)}
-            placeholder="e.g. Doubles Championship"
-            className="theme-input w-full rounded-lg p-3"
-            disabled={saving}
-          />
-        </div>
-
-        <div>
-          <label className="mb-1 block text-sm font-medium">Number of teams</label>
-          <div className="flex flex-wrap gap-2">
-            {TEAM_COUNT_OPTIONS.map((count) => (
-              <button
-                key={count}
-                type="button"
-                disabled={saving}
-                onClick={() => onCountChange(count)}
-                className={`rounded-lg border px-4 py-2 text-sm font-medium ${
-                  teamCount === count
-                    ? 'theme-accent border-transparent'
-                    : 'theme-text theme-hover theme-border'
-                }`}
-              >
-                {count}
-              </button>
-            ))}
-          </div>
-          {/* Text comes from the bracket rules, so it can't get out of date */}
-          <p className="mt-2 text-xs theme-muted">
-            {getFormatSummary(teamCount)} Everyone plays everyone in their group first.
-          </p>
-        </div>
-
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          {teams.map((team, index) => (
-            <div key={team.id} className="space-y-3 rounded-lg border theme-border p-3">
-              <label className="block text-sm font-bold">
-                Team {index + 1}
-                <span className="ml-2 text-xs font-normal theme-muted">
-                  {/* Group letter uses the same rule as the bracket */}
-                  Group {getGroupLabel(index, teamCount)}
-                </span>
-              </label>
-              <input
-                value={team.name}
-                disabled={saving}
-                onChange={(e) => onTeamChange(team.id, 'name', e.target.value)}
-                placeholder="Team name"
-                className="theme-input w-full rounded-md p-2 text-sm"
-              />
-              <input
-                value={team.player1}
-                disabled={saving}
-                onChange={(e) => onTeamChange(team.id, 'player1', e.target.value)}
-                placeholder="Player 1"
-                className="theme-input w-full rounded-md p-2 text-sm"
-              />
-              <input
-                value={team.player2}
-                disabled={saving}
-                onChange={(e) => onTeamChange(team.id, 'player2', e.target.value)}
-                placeholder="Player 2"
-                className="theme-input w-full rounded-md p-2 text-sm"
-              />
-            </div>
-          ))}
-        </div>
-
-        {error && <p role="alert" className="text-sm text-red-500">{error}</p>}
-      </div>
-
-      <div className="flex justify-end gap-3 border-t theme-border p-5">
-        <button
-          type="button"
-          onClick={onCancel}
-          disabled={saving}
-          className="theme-text theme-hover rounded-lg border theme-border px-5 py-2 disabled:opacity-50"
-        >
-          Cancel
-        </button>
-        <button
-          type="submit"
-          disabled={saving}
-          className="theme-accent rounded-lg border border-transparent px-5 py-2 font-semibold disabled:opacity-50"
-        >
-          {saving ? 'Generating...' : 'Generate groups'}
-        </button>
-      </div>
-    </form>
-  )
 }
 
 export const Top3_Brackets = () => {
   const navigate = useNavigate()
-  const [teamCount, setTeamCount] = useState(DEFAULT_TEAM_COUNT)
-  const [teams, setTeams] = useState(() => createEmptyTeams(DEFAULT_TEAM_COUNT))
+  const [teamCount] = useState(DEFAULT_TEAM_COUNT)
+  const [teams, setTeams] = useState(() =>
+    Array.from({ length: DEFAULT_TEAM_COUNT }, (_, i) => createEmptyTeam(i + 1))
+  )
   const [tournamentName, setTournamentName] = useState('')
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
-
-  const changeTeamCount = (count) => {
-    setTeamCount(count)
-    setTeams((prev) => resizeTeams(prev, count))
-    setError('')
-  }
 
   const updateTeam = (id, field, value) => {
     setTeams((prev) => prev.map((t) => (t.id === id ? { ...t, [field]: value } : t)))
@@ -221,23 +60,14 @@ export const Top3_Brackets = () => {
 
     setSaving(true)
     try {
-      const { data } = await api.post('/tournaments', { name, type: 'top3', teams: cleanTeams })
+      const { data } = await api.post(API_PATH, {
+        name,
+        format: 'double_elimination',
+        teams: cleanTeams,
+      })
 
-      // Same shape that the dashboard builds when you click a card
-      const savedTeams = cleanTeams.map((team) => ({
-        ...team,
-        id: data.pairs?.[team.id] ?? team.id,
-        pairId: data.pairs?.[team.id] ?? team.id,
-      }))
-
-      navigate('/dashboard/top3dashb', {
-        state: {
-          tournamentId: data.tournamentId,
-          tournamentName: name,
-          teams: savedTeams,
-          groupMatches: [],
-          matches: [],
-        },
+      navigate(LIST_ROUTE, {
+        state: { tournamentId: data.tournamentId ?? data.id },
       })
     } catch (err) {
       setError(err.response?.data?.message || 'Could not save the tournament.')
@@ -246,34 +76,111 @@ export const Top3_Brackets = () => {
   }
 
   return (
-    <div className="w-full flex flex-col gap-10">
-      <header className="flex justify-between flex-row items-center">
+    <div className="flex w-full flex-col gap-8">
+      <header className="flex items-center justify-between">
         <button
-          className="opacity-60 transition hover:opacity-100 p-2 rounded-md"
+          type="button"
+          className="rounded-md p-2 opacity-60 transition hover:opacity-100"
           onClick={() => navigate(-1)}
           aria-label="Go back"
         >
           <ArrowLeft />
         </button>
-
-        <h1 className="font-bold text-lg">Top 3 Brackets</h1>
-
-        {/* Empty spacer, same width as the back button, so the title stays centered */}
+        <h1 className="text-lg font-bold">Top 3 Brackets</h1>
         <div className="w-10" />
       </header>
 
-      <TeamsForm
-        tournamentName={tournamentName}
-        onNameChange={setTournamentName}
-        teamCount={teamCount}
-        onCountChange={changeTeamCount}
-        teams={teams}
-        onTeamChange={updateTeam}
-        error={error}
+      <form
         onSubmit={generateBracket}
-        onCancel={() => navigate('/dashboard/top3dashb')}
-        saving={saving}
-      />
+        className="theme-card theme-text rounded-xl border theme-border shadow-sm"
+      >
+        <div className="border-b theme-border p-5">
+          <h2 className="text-lg font-bold">Double Elimination (6 Teams)</h2>
+          <p className="text-sm theme-muted">{getFormatSummary(teamCount)}</p>
+        </div>
+
+        <div className="space-y-4 p-5">
+          <div>
+            <label className="mb-1 block text-sm font-medium">Tournament name</label>
+            <input
+              value={tournamentName}
+              onChange={(e) => setTournamentName(e.target.value)}
+              placeholder="e.g. Doubles Championship"
+              className="theme-input w-full rounded-lg p-3"
+              disabled={saving}
+            />
+          </div>
+
+          <div className="flex gap-2">
+            {TEAM_COUNT_OPTIONS.map((count) => (
+              <span
+                key={count}
+                className="theme-accent rounded-lg border border-transparent px-4 py-2 text-sm font-semibold"
+              >
+                {count} teams
+              </span>
+            ))}
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            {teams.map((team, index) => (
+              <div key={team.id} className="space-y-3 rounded-lg border theme-border p-3">
+                <label className="block text-sm font-bold">
+                  Team {index + 1}
+                  <span className="ml-2 text-xs font-normal theme-muted">
+                    {getGroupLabel(index)}
+                  </span>
+                </label>
+                {/* <input
+                  value={team.name}
+                  disabled={saving}
+                  onChange={(e) => updateTeam(team.id, 'name', e.target.value)}
+                  placeholder="Team name"
+                  className="theme-input w-full rounded-md p-2 text-sm"
+                /> */}
+                <input
+                  value={team.player1}
+                  disabled={saving}
+                  onChange={(e) => updateTeam(team.id, 'player1', e.target.value)}
+                  placeholder="Player 1"
+                  className="theme-input w-full rounded-md p-2 text-sm"
+                />
+                <input
+                  value={team.player2}
+                  disabled={saving}
+                  onChange={(e) => updateTeam(team.id, 'player2', e.target.value)}
+                  placeholder="Player 2"
+                  className="theme-input w-full rounded-md p-2 text-sm"
+                />
+              </div>
+            ))}
+          </div>
+
+          {error && (
+            <p role="alert" className="text-sm text-red-500">
+              {error}
+            </p>
+          )}
+        </div>
+
+        <div className="flex justify-end gap-3 border-t theme-border p-5">
+          <button
+            type="button"
+            onClick={() => navigate(LIST_ROUTE)}
+            disabled={saving}
+            className="theme-text theme-hover rounded-lg border theme-border px-5 py-2 disabled:opacity-50"
+          >
+            Cancel
+          </button>
+          <button
+            type="submit"
+            disabled={saving}
+            className="theme-accent rounded-lg border border-transparent px-5 py-2 font-semibold disabled:opacity-50"
+          >
+            {saving ? 'Generating...' : 'Generate bracket'}
+          </button>
+        </div>
+      </form>
     </div>
   )
 }
