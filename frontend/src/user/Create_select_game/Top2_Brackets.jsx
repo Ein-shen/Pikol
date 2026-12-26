@@ -8,7 +8,7 @@ import api from '../../api'
 import { getFormatSummary, getGroupLabel } from '../bracket_lead/Top2_bracketing_e'
 
 // Team counts the user can pick.
-const TEAM_COUNT_OPTIONS = [6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 20, 24, 28, 32]
+const TEAM_COUNT_OPTIONS = [5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 20, 24, 28, 32]
 const DEFAULT_TEAM_COUNT = 8
 
 // Route of the Top 2 dashboard (list + bracket view). MUST match your router.
