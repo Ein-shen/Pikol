@@ -4,8 +4,6 @@ import { useNavigate, useLocation } from 'react-router-dom'
 import api from '../../api'
 import { Top3_View } from '../bracket_lead/Top3_bracketing_e'
 
-// TODO: keep these in sync with API_PATH / LIST_ROUTE in Top3_bracketing_e.jsx
-// and the routes in App.jsx.
 const API_PATH = '/top3'
 const LIST_ROUTE = '/dashboard/top3dashb'
 const NEW_ROUTE = '/dashboard/top3'
@@ -17,14 +15,16 @@ export const Top3_Dashb = () => {
   const [confirmId, setConfirmId] = useState(null)
   const [renamingId, setRenamingId] = useState(null)
   const [renameValue, setRenameValue] = useState('')
+  const [fresh, setFresh] = useState(null)
+
   const navigate = useNavigate()
   const location = useLocation()
-  const current = location.state
+  const openId = location.state?.tournamentId ?? location.state?.id ?? null
 
   const fetchTournaments = async () => {
     try {
       const res = await api.get(API_PATH)
-      setTournaments(res.data)
+      setTournaments(res.data || [])
     } catch (err) {
       console.error('Get top3 tournaments error:', err)
     }
@@ -35,29 +35,35 @@ export const Top3_Dashb = () => {
   }, [])
 
   useEffect(() => {
-    const close = () => {
-      setMenuId(null)
-    }
+    const close = () => setMenuId(null)
     window.addEventListener('click', close)
     return () => window.removeEventListener('click', close)
   }, [])
 
-  const openTournament = async (id) => {
-    try {
-      setOpenError('')
-      const res = await api.get(`${API_PATH}/${id}`)
-      navigate(LIST_ROUTE, {
-        state: {
-          tournamentId: res.data.id,
-          tournamentName: res.data.name,
-          teams: res.data.teams,
-          savedGroupMatches: res.data.groupMatches,
-          savedKnockout: res.data.matches,
-        },
-      })
-    } catch (err) {
-      setOpenError('Could not open tournament.')
+  useEffect(() => {
+    if (!openId) {
+      setFresh(null)
+      return
     }
+    let cancelled = false
+    setFresh(null)
+    setOpenError('')
+    api
+      .get(`${API_PATH}/${openId}`)
+      .then((res) => {
+        if (!cancelled) setFresh(res.data)
+      })
+      .catch(() => {
+        if (!cancelled) setOpenError('Could not open tournament.')
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [openId, location.key])
+
+  const openTournament = (id) => {
+    setOpenError('')
+    navigate(LIST_ROUTE, { state: { tournamentId: id } })
   }
 
   const deleteTournament = async (id, e) => {
@@ -65,7 +71,7 @@ export const Top3_Dashb = () => {
     try {
       await api.delete(`${API_PATH}/${id}`)
       setTournaments((prev) => prev.filter((t) => t.id !== id))
-      if (current?.tournamentId === id) {
+      if (String(openId) === String(id)) {
         navigate(LIST_ROUTE, { replace: true, state: null })
       }
     } catch (err) {
@@ -83,12 +89,6 @@ export const Top3_Dashb = () => {
       setTournaments((prev) =>
         prev.map((t) => (t.id === id ? { ...t, name: renameValue.trim() } : t))
       )
-      if (current?.tournamentId === id) {
-        navigate(LIST_ROUTE, {
-          replace: true,
-          state: { ...current, tournamentName: renameValue.trim() },
-        })
-      }
     } catch (err) {
       console.error('Rename tournament error:', err)
     }
@@ -96,26 +96,24 @@ export const Top3_Dashb = () => {
     setRenameValue('')
   }
 
-  // Number of teams to show on a tournament card.
-  // Order: the real teams array -> a count field from the server -> unknown.
-  // NOTE: `teamCount` is a guess at the field name - rename it to whatever your
-  // GET /top3 endpoint returns (or make the endpoint return one).
-  const getTeamCount = (t) => t.teams?.length ?? t.teamCount ?? null
+  const isLoaded = !!fresh && String(fresh.id) === String(openId)
 
   return (
-    <div className="w-full flex flex-col gap-6">
+    <div className="flex w-full flex-col gap-6">
       <header className="flex items-center justify-between">
         <div className="flex items-center gap-3">
           <button
-            className="opacity-60 transition hover:opacity-100 p-2 rounded-md"
+            type="button"
+            className="rounded-md p-2 opacity-60 transition hover:opacity-100"
             onClick={() => navigate(-1)}
             aria-label="Go back"
           >
             <ArrowLeft />
           </button>
-          <h1 className="text-xl font-bold">Top 3 Bracketing</h1>
+          <h1 className="text-xl font-bold">Double Elimination</h1>
         </div>
         <button
+          type="button"
           onClick={() => navigate(NEW_ROUTE)}
           className="theme-accent flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold"
         >
@@ -123,54 +121,57 @@ export const Top3_Dashb = () => {
         </button>
       </header>
 
-      {openError && <p role="alert" className="text-sm text-red-500">{openError}</p>}
+      {openError && (
+        <p role="alert" className="text-sm text-red-500">
+          {openError}
+        </p>
+      )}
 
-      {current ? (
-        <Top3_View
-          // key makes React rebuild the view (and its scores/bracket state)
-          // if a different tournament is opened without going back to the list first
-          key={current.tournamentId}
-          tournamentId={current.tournamentId}
-          tournamentName={current.tournamentName}
-          teams={current.teams}
-          savedGroupMatches={current.groupMatches || current.savedGroupMatches || []}
-          savedKnockout={current.matches || current.savedKnockout || []}
-          onReset={() => navigate(LIST_ROUTE, { replace: true, state: null })}
-        />
+      {openId ? (
+        isLoaded ? (
+          <Top3_View
+            key={`${fresh.id}-${location.key}`}
+            tournamentId={fresh.id}
+            tournamentName={fresh.name}
+            teams={fresh.teams || []}
+            savedKnockout={fresh.matches || fresh.results || []}
+            onReset={() => navigate(LIST_ROUTE, { replace: true, state: null })}
+          />
+        ) : openError ? (
+          <button
+            type="button"
+            onClick={() => navigate(LIST_ROUTE, { replace: true, state: null })}
+            className="w-fit rounded-lg border theme-border theme-hover px-4 py-2 text-sm"
+          >
+            Back to Tournaments
+          </button>
+        ) : (
+          <p className="theme-muted py-10 text-center text-sm">Loading tournament...</p>
+        )
       ) : (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {tournaments.map((t) => {
-            const teamCount = getTeamCount(t)
+            const count = t.teams?.length ?? t.teamCount ?? null
             return (
               <div
                 key={t.id}
                 onClick={() => openTournament(t.id)}
-                className="theme-card theme-hover relative flex flex-col justify-between rounded-xl border theme-border p-5 cursor-pointer shadow-sm"
+                className="theme-card theme-hover relative flex cursor-pointer flex-col justify-between rounded-xl border theme-border p-5 shadow-sm"
               >
                 <div>
                   <div className="flex items-start justify-between">
-                    <div className="flex items-center gap-3 min-w-0">
-                      <img
-                        src="https://img.icons8.com/?size=100&id=zbygTShAC2X2&format=png&color=000000"
-                        alt="pikol"
-                        height={24}
-                        width={24}
-                        className="shrink-0 theme-icon"
-                      />
-
-                      <h3 className="text-base capitalize font-bold truncate pr-6">{t.name}</h3>
-                    </div>
-
+                    <h3 className="truncate pr-6 text-base font-bold capitalize">{t.name}</h3>
                     <div className="relative" onClick={(e) => e.stopPropagation()}>
                       <button
-                        className="theme-hover p-1.5 rounded-md"
+                        type="button"
+                        className="rounded-md p-1.5 theme-hover"
                         onClick={() => setMenuId(menuId === t.id ? null : t.id)}
                         aria-label="Options"
                       >
                         <MoreHorizontal size={16} />
                       </button>
                       {menuId === t.id && (
-                        <div className="absolute right-0 top-8 z-10 w-36 rounded-lg border theme-border theme-card shadow-lg py-1 flex flex-col">
+                        <div className="theme-card absolute right-0 top-8 z-10 flex w-36 flex-col rounded-lg border py-1 shadow-lg theme-border">
                           <button
                             type="button"
                             onClick={() => {
@@ -178,7 +179,7 @@ export const Top3_Dashb = () => {
                               setRenameValue(t.name)
                               setMenuId(null)
                             }}
-                            className="w-full text-left px-4 py-2 text-xs theme-hover border-b theme-border"
+                            className="w-full border-b px-4 py-2 text-left text-xs theme-hover theme-border"
                           >
                             Rename
                           </button>
@@ -188,7 +189,7 @@ export const Top3_Dashb = () => {
                               setConfirmId(t.id)
                               setMenuId(null)
                             }}
-                            className="w-full text-left px-4 py-2 text-xs text-red-500 theme-hover"
+                            className="w-full px-4 py-2 text-left text-xs text-red-500 theme-hover"
                           >
                             Delete
                           </button>
@@ -196,10 +197,9 @@ export const Top3_Dashb = () => {
                       )}
                     </div>
                   </div>
-                  {/* Shows the real count; hides the line if the server doesn't send one */}
-                  {teamCount !== null && (
+                  {count !== null && (
                     <p className="mt-1 text-xs theme-muted">
-                      {teamCount} {teamCount === 1 ? 'team' : 'teams'}
+                      {count} {count === 1 ? 'team' : 'teams'} · Double elimination
                     </p>
                   )}
                 </div>
@@ -213,20 +213,20 @@ export const Top3_Dashb = () => {
                     <input
                       value={renameValue}
                       onChange={(e) => setRenameValue(e.target.value)}
-                      className="theme-input w-full rounded-md p-1.5 text-xs mb-2"
+                      className="theme-input mb-2 w-full rounded-md p-1.5 text-xs"
                       autoFocus
                     />
                     <div className="flex justify-end gap-2">
                       <button
                         type="button"
                         onClick={() => setRenamingId(null)}
-                        className="px-2 py-1 text-xs border theme-border rounded"
+                        className="rounded border px-2 py-1 text-xs theme-border"
                       >
                         Cancel
                       </button>
                       <button
                         type="submit"
-                        className="px-2 py-1 text-xs theme-accent rounded font-semibold"
+                        className="theme-accent rounded px-2 py-1 text-xs font-semibold"
                       >
                         Save
                       </button>
@@ -237,14 +237,16 @@ export const Top3_Dashb = () => {
                     <p className="text-xs font-medium text-red-500">Delete this tournament?</p>
                     <div className="flex gap-2">
                       <button
+                        type="button"
                         onClick={(e) => deleteTournament(t.id, e)}
-                        className="px-3 py-1 bg-red-500 text-white rounded text-xs font-semibold"
+                        className="rounded bg-red-500 px-3 py-1 text-xs font-semibold text-white"
                       >
                         Yes
                       </button>
                       <button
+                        type="button"
                         onClick={() => setConfirmId(null)}
-                        className="px-3 py-1 border theme-border rounded text-xs"
+                        className="rounded border px-3 py-1 text-xs theme-border"
                       >
                         No
                       </button>
@@ -255,7 +257,7 @@ export const Top3_Dashb = () => {
             )
           })}
           {tournaments.length === 0 && (
-            <p className="col-span-full text-center text-sm theme-muted py-10">
+            <p className="theme-muted col-span-full py-10 text-center text-sm">
               No tournaments found. Create one to get started!
             </p>
           )}
